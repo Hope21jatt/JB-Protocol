@@ -1,0 +1,146 @@
+<!DOCTYPE html><html lang="en"> <head><meta charset="utf-8"><title>JB Joiner</title><style>:root{--soft-red: #e63946;--bg-dark: #0a0a0b;--panel-bg: #111114}body{margin:0;background-color:var(--bg-dark);color:#d1d1d1;font-family:Inter,system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;min-height:100vh}.card{background:var(--panel-bg);padding:2rem;border:1px solid #222;width:95%;max-width:1600px;margin:1rem 0;flex-grow:1}.chart-wrapper{background:#0f0f12;border:1px solid #222;padding:1.5rem;margin-bottom:2rem;height:300px;position:relative}.btn-call{background:#e639461a;color:var(--soft-red);border:1px solid var(--soft-red);padding:12px 24px;cursor:pointer;text-transform:uppercase;font-weight:700;font-size:.8rem;transition:.2s}.btn-call:hover{background:var(--soft-red);color:#fff}.server-entry{background:#16161a;border:1px solid #222;margin:10px 0;padding:20px;display:flex;justify-content:space-between;align-items:center}.bounty-target{border-left:4px solid var(--soft-red);background:linear-gradient(90deg,#1d1212,#16161a)}.tag{background:var(--soft-red);color:#fff;font-size:.55rem;font-weight:900;padding:2px 6px;border-radius:2px}
+</style></head> <body>  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script> <div class="card"> <header style="display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #333; padding-bottom: 1.5rem; margin-bottom: 2rem;"> <div> <h1 style="color: var(--soft-red); margin: 0; font-size: 2rem; letter-spacing: 2px;">JB PROTOCOL</h1> <div style="font-size: 0.7rem; color: #666; margin-top: 5px;">HUNTING RANGE: <span style="color:#fff">4-8 POP // LIVE ANALYTICS</span></div> </div> <div style="text-align: right;"> <button id="run-scan" class="btn-call">Initiate Scan</button> <div id="timer-display" style="font-size: 0.7rem; font-family: monospace; color: #555; margin-top:8px;">REFRESH: 60s</div> </div> </header> <div class="chart-wrapper"> <canvas id="intelChart"></canvas> </div> <div id="status-msg" style="text-align: center; color: #444; padding: 2rem; font-family: monospace;">Awaiting Uplink...</div> <div id="server-list" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(480px, 1fr)); gap: 15px;"></div> </div> <script>
+    const GID = '606849621';
+    const API = "https://script.google.com/macros/s/AKfycbyfeaMzfje28XjBZGtEhH862RmFECVgoqTGZPcIZYwm-tSM2eC5cRP2Uf-b8Aqy8CBgbg/exec";
+    let refreshSecs = 60;
+    let timerInterval;
+    let chart;
+
+    // Initialize the Analytics Chart
+    function initChart() {
+      const ctx = document.getElementById('intelChart').getContext('2d');
+      chart = new Chart(ctx, {
+        type: 'bar',
+        data: {
+          labels: ['4 Pop', '5 Pop', '6 Pop', '7 Pop', '8 Pop'],
+          datasets: [
+            {
+              label: 'Server Count',
+              data: [0, 0, 0, 0, 0],
+              backgroundColor: 'rgba(255, 255, 255, 0.1)',
+              borderColor: '#fff',
+              borderWidth: 1,
+              yAxisID: 'y'
+            },
+            {
+              label: 'Avg Ping (ms)',
+              data: [0, 0, 0, 0, 0],
+              type: 'line',
+              borderColor: '#e63946',
+              borderWidth: 2,
+              pointBackgroundColor: '#e63946',
+              yAxisID: 'y1',
+              tension: 0.4
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          scales: {
+            y: { beginAtZero: true, display: false },
+            y1: { position: 'right', grid: { display: false }, ticks: { color: '#666' } },
+            x: { grid: { color: '#222' }, ticks: { color: '#888' } }
+          },
+          plugins: {
+            legend: { labels: { color: '#fff', font: { size: 10 } } }
+          }
+        }
+      });
+    }
+
+    function updateChart(servers) {
+      const counts = [0, 0, 0, 0, 0];
+      const pingSums = [0, 0, 0, 0, 0];
+      
+      servers.forEach(s => {
+        const idx = s.playing - 4;
+        if (idx >= 0 && idx <= 4) {
+          counts[idx]++;
+          pingSums[idx] += s.ping;
+        }
+      });
+
+      const avgPings = counts.map((count, i) => count > 0 ? Math.round(pingSums[i] / count) : 0);
+      
+      chart.data.datasets[0].data = counts;
+      chart.data.datasets[1].data = avgPings;
+      chart.update();
+    }
+
+    // SCORING: Find the "Sweet Spot"
+    function getBountyWeight(s) {
+      let weight = 0;
+      if (s.ping > 0 && s.ping < 75) weight += 100;
+      else if (s.ping < 130) weight += 50;
+      if (s.playing >= 4 && s.playing <= 6) weight += 20;
+      return weight;
+    }
+
+    async function executeScan() {
+      const list = document.getElementById('server-list');
+      const status = document.getElementById('status-msg');
+      status.innerText = "CALIBRATING TACTICAL INTEL...";
+      
+      try {
+        const response = await fetch(`${API}?placeId=${GID}`);
+        const result = await response.json();
+        
+        if (result.data) {
+          status.innerText = "";
+          const filtered = result.data.filter(s => s.playing >= 4 && s.playing <= 8 && s.ping > 0);
+          
+          // Update analytics
+          updateChart(filtered);
+
+          const sorted = filtered.sort((a, b) => {
+            const weightA = getBountyWeight(a);
+            const weightB = getBountyWeight(b);
+            return weightB - weightA || a.ping - b.ping;
+          });
+
+          list.innerHTML = "";
+          if (sorted.length === 0) status.innerText = "NO NODES IN RANGE";
+
+          sorted.forEach((s) => {
+            const isPrime = getBountyWeight(s) >= 100;
+            const entry = document.createElement('div');
+            entry.className = `server-entry ${isPrime ? 'bounty-target' : ''}`;
+            entry.innerHTML = `
+              <div style="flex-grow: 1;">
+                <div style="display:flex; align-items:center; gap:8px; margin-bottom:5px;">
+                  <span style="color: #444; font-size: 0.7rem;">NODE: ${s.id.slice(0,12)}</span>
+                  ${isPrime ? '<span class="tag">PRIME BOUNTY</span>' : ''}
+                </div>
+                <div style="display: flex; gap: 20px; font-size: 1rem;">
+                  <span>POP: <b style="color:#fff;">${s.playing}/30</b></span>
+                  <span>PING: <b style="color:var(--soft-red);">${s.ping}ms</b></span>
+                </div>
+              </div>
+              <button class="btn-call" style="height: 50px; background: var(--soft-red); color: #fff; border: none; min-width:100px;" onclick="window.location.href='roblox://experiences/start?placeId=${GID}&gameInstanceId=${s.id}'">JOIN</button>
+            `;
+            list.appendChild(entry);
+          });
+          resetTimer();
+        }
+      } catch (err) {
+        status.innerText = "UPLINK FAILURE";
+      }
+    }
+
+    function resetTimer() {
+      clearInterval(timerInterval);
+      refreshSecs = 60;
+      timerInterval = setInterval(() => {
+        refreshSecs--;
+        document.getElementById('timer-display').innerText = `REFRESH: ${refreshSecs}s`;
+        if (refreshSecs <= 0) executeScan();
+      }, 1000);
+    }
+
+    document.getElementById('run-scan').addEventListener('click', executeScan);
+    
+    // Boot
+    initChart();
+    executeScan();
+  </script>  </body></html>
